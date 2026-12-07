@@ -35,7 +35,20 @@ export async function POST(request: NextRequest) {
   }
 
   const code = saveShortUrl(trimmed);
-  const shortUrl = buildShortUrl(code);
+  const forwardedProto = request.headers
+    .get("x-forwarded-proto")
+    ?.split(",")[0]
+    ?.trim();
+  const forwardedHost =
+    request.headers.get("x-forwarded-host")?.split(",")[0]?.trim() ||
+    request.headers.get("host")?.trim();
+  const requestOrigin = forwardedHost
+    ? `${forwardedProto || request.nextUrl.protocol.replace(/:$/, "")}://${forwardedHost}`
+    : request.nextUrl.origin;
+  const shortUrl = buildShortUrl(
+    code,
+    process.env.BASE_URL?.trim() || requestOrigin
+  );
 
   return NextResponse.json(
     {

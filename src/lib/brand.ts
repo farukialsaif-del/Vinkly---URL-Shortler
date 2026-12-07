@@ -1,8 +1,13 @@
 const rawBrandName = process.env.BRAND_NAME?.trim() || "Vinkly";
 const rawTagline =
   process.env.BRAND_TAGLINE?.trim() || "Paste a long link. Get a short one.";
-const rawBaseUrl =
-  (process.env.BASE_URL?.trim() || "http://localhost:3000").replace(/\/+$/, "");
+const inferredDeployUrl =
+  process.env.VERCEL_PROJECT_PRODUCTION_URL?.trim() ||
+  process.env.VERCEL_URL?.trim();
+const rawBaseUrl = (
+  process.env.BASE_URL?.trim() ||
+  (inferredDeployUrl ? `https://${inferredDeployUrl}` : "http://localhost:3000")
+).replace(/\/+$/, "");
 
 /**
  * Central brand configuration driven by .env (BRAND_NAME, BRAND_TAGLINE, BASE_URL).
@@ -29,9 +34,10 @@ export function splitBrandWordmark(name: string): [string, string] {
 }
 
 /**
- * Builds a public short URL using BASE_URL + "/" + slug.
+ * Builds a public short URL using the provided base URL or configured BASE_URL + "/" + slug.
  */
-export function buildShortUrl(slug: string): string {
+export function buildShortUrl(slug: string, baseUrl?: string): string {
   const cleanSlug = slug.replace(/^\/+/, "");
-  return `${BRAND.baseUrl}/${cleanSlug}`;
+  const origin = (baseUrl?.trim() || BRAND.baseUrl).replace(/\/+$/, "");
+  return `${origin}/${cleanSlug}`;
 }
