@@ -1,12 +1,15 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
-import { CheckCircle2, Eye, EyeOff, UserPlus } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { AlertCircle, CheckCircle2, Eye, EyeOff, Loader2, UserPlus } from "lucide-react";
 import { Button } from "@/components/Button";
 import { Card } from "@/components/Card";
 import { Input } from "@/components/Input";
+import { fetchCurrentUser, notifyAuthChanged } from "@/lib/auth-client";
 import { BRAND } from "@/lib/brand";
+import { showToast } from "@/lib/toast";
 
 interface SignupErrors {
   name?: string;
@@ -16,15 +19,30 @@ interface SignupErrors {
 }
 
 export default function SignupPage() {
+  const router = useRouter();
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [confirm, setConfirm] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [errors, setErrors] = useState<SignupErrors>({});
-  const [submitted, setSubmitted] = useState(false);
+  const [serverError, setServerError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [signedInName, setSignedInName] = useState<string | null>(null);
 
-  function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
+  useEffect(() => {
+    let active = true;
+    fetchCurrentUser().then((user) => {
+      if (active && user) {
+        setSignedInName(user.name);
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  async function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const nextErrors: SignupErrors = {};
 
@@ -50,8 +68,41 @@ export default function SignupPage() {
     }
 
     setErrors(nextErrors);
-    if (Object.keys(nextErrors).length === 0) {
-      setSubmitted(true);
+    setServerError(null);
+    if (Object.keys(nextErrors).length > 0) return;
+
+    setLoading(true);
+    try {
+      const response = await fetch("/api/auth/signup", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name: name.trim(),
+          email: trimmedEmail,
+          password,
+        }),
+      });
+
+      const data = await response.json();
+      if (!response.ok) {
+        setServerError(
+          typeof data?.error === "string"
+            ? data.error
+            : "Could not create account. Please try again."
+        );
+        return;
+      }
+
+      const createdName = typeof data?.user?.name === "string" ? data.user.name : name.trim();
+      setSignedInName(createdName);
+      notifyAuthChanged();
+      showToast(`Account created! Welcome, ${createdName}`);
+      router.push("/");
+      router.refresh();
+    } catch {
+      setServerError("Network error. Please check your connection and try again.");
+    } finally {
+      setLoading(false);
     }
   }
 
@@ -70,15 +121,28 @@ export default function SignupPage() {
           </p>
         </div>
 
-        {submitted && (
+        {signedInName && (
           <div
             role="status"
             className="animate-slide-in mt-5 flex items-start gap-2.5 rounded-control border border-success/30 bg-success-soft p-3.5 text-sm text-success"
           >
             <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
             <span>
-              Validation passed! Account signup is UI-only right now—you can shorten URLs immediately on the home page.
+              Signed in as <strong>{signedInName}</strong>.{" "}
+              <Link href="/" className="font-semibold underline">
+                Go to dashboard
+              </Link>
             </span>
+          </div>
+        )}
+
+        {serverError && (
+          <div
+            role="alert"
+            className="animate-slide-in mt-5 flex items-start gap-2.5 rounded-control border border-error/25 bg-error-soft p-3.5 text-sm font-medium text-error"
+          >
+            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+            <span>{serverError}</span>
           </div>
         )}
 
@@ -184,8 +248,15 @@ export default function SignupPage() {
             />
           </div>
 
-          <Button type="submit" variant="primary" size="lg" className="mt-2 w-full">
-            Create account
+          <Button
+            type="submit"
+            variant="primary"
+            size="lg"
+            disabled={loading}
+            className="mt-2 w-full"
+          >
+            {loading && <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />}
+            <span>{loading ? "Creating account..." : "Create account"}</span>
           </Button>
         </form>
 

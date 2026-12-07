@@ -1,21 +1,39 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
-import { CheckCircle2, Eye, EyeOff, LogIn } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { AlertCircle, CheckCircle2, Eye, EyeOff, Loader2, LogIn } from "lucide-react";
 import { Button } from "@/components/Button";
 import { Card } from "@/components/Card";
 import { Input } from "@/components/Input";
+import { fetchCurrentUser, notifyAuthChanged } from "@/lib/auth-client";
 import { BRAND } from "@/lib/brand";
+import { showToast } from "@/lib/toast";
 
 export default function LoginPage() {
+  const router = useRouter();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [errors, setErrors] = useState<{ email?: string; password?: string }>({});
-  const [submitted, setSubmitted] = useState(false);
+  const [serverError, setServerError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [loggedInUser, setLoggedInUser] = useState<string | null>(null);
 
-  function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
+  useEffect(() => {
+    let active = true;
+    fetchCurrentUser().then((user) => {
+      if (active && user) {
+        setLoggedInUser(user.name);
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  async function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const nextErrors: { email?: string; password?: string } = {};
 
@@ -33,8 +51,37 @@ export default function LoginPage() {
     }
 
     setErrors(nextErrors);
-    if (Object.keys(nextErrors).length === 0) {
-      setSubmitted(true);
+    setServerError(null);
+    if (Object.keys(nextErrors).length > 0) return;
+
+    setLoading(true);
+    try {
+      const response = await fetch("/api/auth/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: trimmedEmail, password }),
+      });
+
+      const data = await response.json();
+      if (!response.ok) {
+        setServerError(
+          typeof data?.error === "string"
+            ? data.error
+            : "Could not log in. Please try again."
+        );
+        return;
+      }
+
+      const name = typeof data?.user?.name === "string" ? data.user.name : trimmedEmail;
+      setLoggedInUser(name);
+      notifyAuthChanged();
+      showToast(`Welcome back, ${name}`);
+      router.push("/");
+      router.refresh();
+    } catch {
+      setServerError("Network error. Please check your connection and try again.");
+    } finally {
+      setLoading(false);
     }
   }
 
@@ -53,15 +100,28 @@ export default function LoginPage() {
           </p>
         </div>
 
-        {submitted && (
+        {loggedInUser && (
           <div
             role="status"
             className="animate-slide-in mt-5 flex items-start gap-2.5 rounded-control border border-success/30 bg-success-soft p-3.5 text-sm text-success"
           >
             <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
             <span>
-              Validation passed! Account login is UI-only right now—single link shortening works without signing in.
+              Signed in as <strong>{loggedInUser}</strong>.{" "}
+              <Link href="/" className="font-semibold underline">
+                Go to dashboard
+              </Link>
             </span>
+          </div>
+        )}
+
+        {serverError && (
+          <div
+            role="alert"
+            className="animate-slide-in mt-5 flex items-start gap-2.5 rounded-control border border-error/25 bg-error-soft p-3.5 text-sm font-medium text-error"
+          >
+            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+            <span>{serverError}</span>
           </div>
         )}
 
@@ -132,8 +192,15 @@ export default function LoginPage() {
             </div>
           </div>
 
-          <Button type="submit" variant="primary" size="lg" className="mt-2 w-full">
-            Log in
+          <Button
+            type="submit"
+            variant="primary"
+            size="lg"
+            disabled={loading}
+            className="mt-2 w-full"
+          >
+            {loading && <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />}
+            <span>{loading ? "Logging in..." : "Log in"}</span>
           </Button>
         </form>
 
